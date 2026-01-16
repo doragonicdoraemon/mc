@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Mini Craft</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; }
+        canvas { display: block; }
+        #crosshair {
+            position: fixed; top: 50%; left: 50%;
+            width: 20px; height: 20px;
+            border: 2px solid white; border-radius: 50%;
+            transform: translate(-50%, -50%); pointer-events: none;
+        }
+        #ui {
+            position: fixed; bottom: 20px; width: 100%;
+            display: flex; justify-content: center; gap: 10px;
+            z-index: 10;
+        }
+        .btn {
+            padding: 15px; background: rgba(255,255,255,0.7);
+            border: none; border-radius: 10px; font-weight: bold;
+            font-size: 16px;
+        }
+        .material-slot {
+            width: 50px; height: 50px; border: 2px solid #555;
+            background: #ccc; display: flex; align-items: center; justify-content: center;
+            cursor: pointer;
+        }
+        .material-slot.selected { border-color: yellow; background: #fff; }
+    </style>
+</head>
+<body>
+    <div id="crosshair"></div>
+    <div id="ui">
+        <button class="btn" onclick="addBlock()">配置</button>
+        <div class="material-slot selected" data-material="0" onclick="selectMaterial(0)">土</div>
+        <div class="material-slot" data-material="1" onclick="selectMaterial(1)">木</div>
+        <div class="material-slot" data-material="2" onclick="selectMaterial(2)">石</div>
+        <button class="btn" onclick="removeBlock()">削除</button>
+    </div>
+
+<script>
+let scene, camera, renderer, raycaster;
+let blocks = [];
+const gridSize = 32; // 世界の広さ (X, Z軸)
+const worldHeight = 32; // 世界の高さ (Y軸)
+
+// ブロックの種類と色
+const materials = [
+    new THREE.MeshLambertMaterial({ color: 0x8B4513 }), // 0: 土
+    new THREE.MeshLambertMaterial({ color: 0x654321 }), // 1: 木材
+    new THREE.MeshLambertMaterial({ color: 0x808080 })  // 2: 石
+];
+let selectedMaterialIndex = 0; // 現在選択中のブロック
+
+function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB); // 空の色
+
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 10, 20); // カメラを少し高い位置に
+    camera.lookAt(0, 0, 0);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    raycaster = new THREE.Raycaster();
+
+    // 照明
+    const light = new THREE.DirectionalLight(0xffffff, 1);
+    light.position.set(10, 20, 10);
+    scene.add(light);
+    scene.add(new THREE.AmbientLight(0x404040)); // 環境光
+
+    // 地面を生成 (gridSize x gridSize)
+    const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x228B22 }); // 草ブロック
+    for (let x = -gridSize / 2; x < gridSize / 2; x++) {
+        for (let z = -gridSize / 2; z < gridSize / 2; z++) {
+            const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), groundMaterial);
+            cube.position.set(x, 0, z); // Y=0に配置
+            scene.add(cube);
+            blocks.push(cube);
+        }
+    }
+
+    // 木を生成
+    generateTrees(5); // 5本の木を生成
+    
+    animate();
+}
+
+function generateTrees(numTrees) {
+    const trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x654321 }); // 幹の色
+    const leavesMaterial = new THREE.MeshLambertMaterial({ color: 0x228B22 }); // 葉の色 (草と同じ)
+
+    for (let i = 0; i < numTrees; i++) {
+        // ランダムな位置 (地面の上)
+        const x = Math.floor(Math.random() * (gridSize - 4)) - gridSize / 2 + 2;
+        const z = Math.floor(Math.random() * (gridSize - 4)) - gridSize / 2 + 2;
+        const baseY = 1; // 地面から1ブロック上
+
+        // 幹
+        const trunkHeight = Math.floor(Math.random() * 3) + 3; // 3〜5ブロックの高さ
+        for (let y = 0; y < trunkHeight; y++) {
+            const trunk = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), trunkMaterial);
+            trunk.position.set(x, baseY + y, z);
+            scene.add(trunk);
+            blocks.push(trunk);
+        }
+
+        // 葉
+        const topY = baseY + trunkHeight;
+        for (let ix = -1; ix <= 1; ix++) {
+            for (let iz = -1; iz <= 1; iz++) {
+                // 最上段
+                const leaf1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), leavesMaterial);
+                leaf1.position.set(x + ix, topY, z + iz);
+                scene.add(leaf1);
+                blocks.push(leaf1);
+
+                // 2段目 (少し広めに)
+                const leaf2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), leavesMaterial);
+                leaf2.position.set(x + ix, topY - 1, z + iz);
+                scene.add(leaf2);
+                blocks.push(leaf2);
+            }
+        }
+        // てっぺん
+        const topLeaf = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), leavesMaterial);
+        topLeaf.position.set(x, topY + 1, z);
+        scene.add(topLeaf);
+        blocks.push(topLeaf);
+    }
+}
+
+
+// ブロック配置
+function addBlock() {
+    // 画面中央にRaycasterを設定
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const intersects = raycaster.intersectObjects(blocks);
+
+    if (intersects.length > 0) {
+        const intersect = intersects[0];
+        const newBlock = new THREE.Mesh(
+            new THREE.BoxGeometry(1, 1, 1),
+            materials[selectedMaterialIndex] // 選択中のマテリアル
+        );
+        // 隣接する面に配置
+        newBlock.position.copy(intersect.object.position).add(intersect.face.normal);
+        
+        // 座標制限 (X, Zは-gridSize/2からgridSize/2、Yは0からworldHeightまで)
+        if (Math.abs(newBlock.position.x) < gridSize/2 && 
+            Math.abs(newBlock.position.z) < gridSize/2 &&
+            newBlock.position.y >= 0 && newBlock.position.y < worldHeight) {
+            
+            scene.add(newBlock);
+            blocks.push(newBlock);
+        }
+    }
+}
+
+// ブロック削除
+function removeBlock() {
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const intersects = raycaster.intersectObjects(blocks);
+    if (intersects.length > 0) { // 地面は消せないように制限
+        const intersect = intersects[0];
+        // 地面(Y=0)のブロックは消さない
+        if (intersect.object.position.y === 0) return; 
+
+        scene.remove(intersect.object);
+        blocks = blocks.filter(b => b !== intersect.object);
+    }
+}
+
+// マテリアル選択
+function selectMaterial(index) {
+    selectedMaterialIndex = index;
+    const slots = document.querySelectorAll('.material-slot');
+    slots.forEach((s, i) => s.classList.toggle('selected', i === index));
+}
+
+
+// スマホ用簡易カメラ回転
+let isDragging = false;
+let previousTouchX = 0;
+let previousTouchY = 0;
+
+document.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) { // 指1本でカメラ回転
+        isDragging = true;
+        previousTouchX = e.touches[0].clientX;
+        previousTouchY = e.touches[0].clientY;
+    }
+}, { passive: false });
+
+document.addEventListener('touchend', () => { isDragging = false; });
+
+document.addEventListener('touchmove', e => {
+    if (isDragging && e.touches.length === 1) {
+        const deltaX = e.touches[0].clientX - previousTouchX;
+        const deltaY = e.touches[0].clientY - previousTouchY;
+
+        // X軸回転 (左右)
+        camera.rotation.y += deltaX * 0.005;
+
+        // Y軸回転 (上下) - 垂直方向の視野制限を追加
+        let newPitch = camera.rotation.x + deltaY * 0.005;
+        // 垂直方向の回転を制限（真上や真下を向きすぎないように）
+        newPitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, newPitch));
+        camera.rotation.x = newPitch;
+
+        previousTouchX = e.touches[0].clientX;
+        previousTouchY = e.touches[0].clientY;
+    }
+}, { passive: false });
+
+
+function animate() {
+    requestAnimationFrame(animate);
+    renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+init();
+</script>
+</body>
+</html>
